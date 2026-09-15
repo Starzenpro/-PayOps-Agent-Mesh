@@ -1,0 +1,23 @@
+services:
+  payops-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    volumes:
+      - ./runtime:/app/runtime
+
+  # Optional: run the demo dashboard alongside the API.
+  # docker compose --profile dashboard up --build
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    profiles: ["dashboard"]
+    ports:
+      - "8501:8501"
+    environment:
+      - PAYOPS_API_URL=http://payops-api:8000
+    depends_on:
+      - payops-api

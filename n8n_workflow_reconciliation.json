@@ -1,0 +1,98 @@
+{
+  "name": "PayOps - Daily Reconciliation",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "daily-reconciliation",
+        "httpMethod": "POST",
+        "responseMode": "responseNode"
+      },
+      "id": "1f2c9b10-0000-4000-8000-000000000001",
+      "name": "Webhook - Reconciliation Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PAYOPS_API_URL }}/reconcile",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "bank_transactions", "value": "={{ $json.bank_transactions }}" },
+            { "name": "ledger_transactions", "value": "={{ $json.ledger_transactions }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1f2c9b10-0000-4000-8000-000000000002",
+      "name": "Call PayOps /reconcile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.pending_approval_ids.length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "1f2c9b10-0000-4000-8000-000000000003",
+      "name": "Any actions need approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": "={{ $env.SLACK_OPS_CHANNEL_ID }}",
+        "text": "=Reconciliation run complete: {{ $json.matched_count }} matched, {{ $json.exception_count }} exceptions. {{ $json.pending_approval_ids.length }} action(s) awaiting approval in PayOps.\n\n{{ $json.narrative }}"
+      },
+      "id": "1f2c9b10-0000-4000-8000-000000000004",
+      "name": "Notify Ops Channel (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems"
+      },
+      "id": "1f2c9b10-0000-4000-8000-000000000005",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [900, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - Reconciliation Trigger": {
+      "main": [[{ "node": "Call PayOps /reconcile", "type": "main", "index": 0 }]]
+    },
+    "Call PayOps /reconcile": {
+      "main": [[{ "node": "Any actions need approval?", "type": "main", "index": 0 }]]
+    },
+    "Any actions need approval?": {
+      "main": [
+        [{ "node": "Notify Ops Channel (Slack)", "type": "main", "index": 0 }],
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify Ops Channel (Slack)": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    }
+  },
+  "meta": {
+    "description": "Reference n8n workflow: a webhook receives the day's bank/ledger export, calls PayOps Agent Mesh's /reconcile endpoint, and notifies the ops Slack channel whenever a high-risk action (e.g. an amount mismatch) is queued for human approval. Set PAYOPS_API_URL and SLACK_OPS_CHANNEL_ID as n8n environment variables before importing."
+  }
+}
