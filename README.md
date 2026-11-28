@@ -110,3 +110,18 @@ the Claude/Anthropic + Python + n8n + MCP stack the role calls for, and
 a governance layer (risk tiering, approval gating, tamper-evident audit
 log) that treats "agentic" and "safe to touch money" as a design
 requirement, not an afterthought.
+
+## Local governance checks
+
+This checkout contains the approval queue, risk classifier and hash-chained
+audit log. To validate those components with synthetic fixtures, install
+pytest in an isolated environment and run:
+
+```sh
+python -m pytest -q test_approval_queue.py test_audit_log.py test_risk_classifier.py
+```
+
+The API and MCP suites import entry points absent from this checkout
+(`app.main`, `app.config`, and `app.mcp_server`). Recover those sources
+before treating API or MCP execution as available. The governance tests run
+without provider credentials and perform no financial transactions.
