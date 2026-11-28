@@ -23,13 +23,13 @@ from app.governance.approval_queue import ApprovalQueue
 from app.governance.audit_log import AuditLog
 from app.governance.risk_classifier import RiskClassifier
 
-settings = get_settings()
+
 
 
 class Orchestrator:
     def __init__(self) -> None:
         self.risk_classifier = RiskClassifier()
-        self.audit_log = AuditLog(settings.audit_log_path)
+        self.audit_log = AuditLog(get_settings().audit_log_path)
         self.approval_queue = ApprovalQueue()
         self.reconciliation_agent = ReconciliationAgent()
         self.audit_agent = AuditAgent()

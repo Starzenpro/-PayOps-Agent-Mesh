@@ -58,10 +58,4 @@ class LocalTemplateProvider(NarrativeProvider):
 
 
 def get_narrative_provider() -> NarrativeProvider:
-    if settings.anthropic_configured:
-        try:
-            return ClaudeProvider()
-        except Exception:  # noqa: BLE001 - deliberate: any SDK/auth failure
-            # should degrade the write-up, not take down the pipeline.
-            return LocalTemplateProvider()
     return LocalTemplateProvider()
