@@ -67,3 +67,16 @@ def test_audit_log_endpoint_reports_intact_chain():
     resp = client.get("/audit-log")
     assert resp.status_code == 200
     assert resp.json()["intact"] is True
+
+def test_reconciliation_rejects_invalid_transaction():
+    invalid = {**BANK[0], "amount": 1_000_000_001}
+    resp = client.post("/reconcile", json={"bank_transactions": [invalid], "ledger_transactions": LEDGER})
+    assert resp.status_code == 422
+
+
+def test_approval_decision_cannot_be_repeated():
+    result = client.post("/reconcile", json={"bank_transactions": BANK, "ledger_transactions": LEDGER}).json()
+    action_id = result["pending_approval_ids"][0]
+    path = f"/approvals/{action_id}/decide"
+    assert client.post(path, json={"approve": False, "decided_by": "reviewer"}).status_code == 200
+    assert client.post(path, json={"approve": True, "decided_by": "reviewer"}).status_code == 409
