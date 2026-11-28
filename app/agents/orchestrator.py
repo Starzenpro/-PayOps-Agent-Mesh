@@ -19,7 +19,9 @@ from app.agents.analytics_agent import AnalyticsAgent
 from app.agents.audit_agent import AuditAgent
 from app.agents.reconciliation_agent import ReconciliationAgent
 from app.config import get_settings
-from app.governance.approval_queue import ApprovalQueue
+from pathlib import Path
+
+from app.governance.sqlite_approvals import SQLiteApprovalQueue
 from app.governance.audit_log import AuditLog
 from app.governance.risk_classifier import RiskClassifier
 
@@ -30,7 +32,7 @@ class Orchestrator:
     def __init__(self) -> None:
         self.risk_classifier = RiskClassifier()
         self.audit_log = AuditLog(get_settings().audit_log_path)
-        self.approval_queue = ApprovalQueue()
+        self.approval_queue = SQLiteApprovalQueue(str(Path(get_settings().audit_log_path).with_suffix(".approvals.sqlite3")))
         self.reconciliation_agent = ReconciliationAgent()
         self.audit_agent = AuditAgent()
         self.analytics_agent = AnalyticsAgent()
