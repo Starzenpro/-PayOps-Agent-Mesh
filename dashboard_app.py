@@ -18,6 +18,11 @@ API_URL = os.getenv("PAYOPS_API_URL", "http://localhost:8000")
 
 st.set_page_config(page_title="PayOps Agent Mesh", layout="wide")
 st.title("PayOps Agent Mesh — Operations Console")
+token = st.sidebar.text_input("PayOps access token", type="password")
+if not token:
+    st.info("Enter your assigned access token to open the console.")
+    st.stop()
+headers = {"Authorization": f"Bearer {token}"}
 
 tab_recon, tab_approvals, tab_audit = st.tabs(["Reconciliation", "Approvals", "Audit Log"])
 
@@ -36,7 +41,7 @@ with tab_recon:
             "bank_transactions": bank_df.to_dict(orient="records"),
             "ledger_transactions": ledger_df.to_dict(orient="records"),
         }
-        resp = requests.post(f"{API_URL}/reconcile", json=payload, timeout=30)
+        resp = requests.post(f"{API_URL}/reconcile", json=payload, headers=headers, timeout=30)
         if resp.ok:
             result = resp.json()
             m1, m2, m3 = st.columns(3)
@@ -52,7 +57,7 @@ with tab_approvals:
     st.subheader("Actions awaiting human sign-off")
     if st.button("Refresh"):
         st.rerun()
-    resp = requests.get(f"{API_URL}/approvals/pending", timeout=10)
+    resp = requests.get(f"{API_URL}/approvals/pending", headers=headers, timeout=10)
     if resp.ok:
         pending = resp.json()
         if not pending:
@@ -64,21 +69,21 @@ with tab_approvals:
                 if col_a.button("Approve", key=f"approve-{action['id']}"):
                     requests.post(
                         f"{API_URL}/approvals/{action['id']}/decide",
-                        json={"approve": True, "decided_by": "dashboard-user"},
-                        timeout=10,
+                        json={"approve": True},
+                        headers=headers, timeout=10,
                     )
                     st.rerun()
                 if col_b.button("Reject", key=f"reject-{action['id']}"):
                     requests.post(
                         f"{API_URL}/approvals/{action['id']}/decide",
-                        json={"approve": False, "decided_by": "dashboard-user"},
-                        timeout=10,
+                        json={"approve": False},
+                        headers=headers, timeout=10,
                     )
                     st.rerun()
 
 with tab_audit:
     st.subheader("Tamper-evident audit log")
-    resp = requests.get(f"{API_URL}/audit-log", timeout=10)
+    resp = requests.get(f"{API_URL}/audit-log", headers=headers, timeout=10)
     if resp.ok:
         data = resp.json()
         st.metric("Chain intact", "Yes" if data["intact"] else "NO — " + str(data["error"]))

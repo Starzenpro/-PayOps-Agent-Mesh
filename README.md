@@ -35,3 +35,17 @@ python -m pytest -q --ignore=test_mcp_server.py
 Keep the API and console bound to loopback. The demo accepts an operator label for decisions, and approval requests and decisions persist in SQLite beside the audit file. Authenticated roles, reconciliation replay protection and atomic commits across SQLite and the audit file, currency-aware reconciliation, dashboard usability validation and the MCP server remain outstanding. The hash chain detects internal record changes when checked against the earlier chain. Detecting tail deletion requires an external checkpoint. Do not use real payment records.
 
 The original agent modules and dashboard were recovered from tracked history. The configuration and API modules are new implementations.
+
+## Local access control
+
+Set PAYOPS_IDENTITIES to a JSON array of identity records with name, roles,
+sha256 and expires_at fields. Use distinct named identities, cryptographically
+random URL-safe bearer tokens with at least 32 random bytes, SHA-256 token
+digests, and Unix expiration timestamps. Keep the configuration and tokens
+outside source control. Enter your assigned token in the console or send it
+in the Authorization header.
+
+Analysts reconcile and run analytics. Reviewers list requests and record
+decisions. Auditors read the audit trail and create audit reports. Reviewers
+cannot decide their own requests. Preexisting requests without a verified
+submitter need a new reconciliation before they can be reviewed.

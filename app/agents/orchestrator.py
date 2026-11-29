@@ -57,7 +57,7 @@ class Orchestrator:
             if exc["type"] == "amount_mismatch":
                 pending = self.approval_queue.submit(
                     action="auto_resolve_mismatch",
-                    payload=exc,
+                    payload={**exc, "requested_by": actor},
                     risk_tier=resolve_classification.risk_tier,
                 )
                 pending_ids.append(pending.id)
