@@ -116,3 +116,16 @@ def test_role_boundaries_and_independent_review():
     assert client.post(path, headers=analyst, json={"approve": True}).status_code == 403
     assert client.post(path, headers=reviewer, json={"approve": True, "decided_by": "spoof"}).status_code == 422
     assert client.post(path, headers=reviewer, json={"approve": False}).json()["decided_by"] == "b"
+
+
+def test_idempotency_key_reuses_run_and_approvals():
+    headers = {**analyst, "Idempotency-Key": "synthetic-run-1"}
+    payload = {"bank_transactions": BANK, "ledger_transactions": LEDGER}
+    first = client.post("/reconcile", headers=headers, json=payload)
+    assert first.status_code == 200
+    assert first.json()["run_id"]
+    second = client.post("/reconcile", headers=headers, json=payload)
+    assert second.json() == first.json()
+    pending = client.get("/approvals/pending", headers=reviewer).json()
+    assert [item["id"] for item in pending] == first.json()["pending_approval_ids"]
+    assert client.post("/reconcile", headers=headers, json={**payload, "ledger_transactions": []}).status_code == 409

@@ -1,10 +1,15 @@
 """Persistent approval queue for the single-process synthetic demo."""
 import json
 import sqlite3
+from uuid import uuid4
 from contextlib import closing
 from pathlib import Path
 
 from app.governance.approval_queue import ApprovalStatus, PendingAction
+
+
+class IdempotencyConflict(Exception):
+    pass
 
 
 class SQLiteApprovalQueue:
@@ -25,6 +30,49 @@ class SQLiteApprovalQueue:
                     decided_at TEXT
                 )
             """)
+
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS reconciliation_runs (
+                    run_id TEXT PRIMARY KEY,
+                    actor TEXT NOT NULL,
+                    request_key TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    result TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT NOT NULL,
+                    UNIQUE (actor, request_key)
+                )
+            """)
+
+    def reconcile_once(self, actor, request_key, fingerprint, calculate, risk_tier):
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT fingerprint, result FROM reconciliation_runs WHERE actor = ? AND request_key = ?",
+                (actor, request_key),
+            ).fetchone()
+            if existing is not None:
+                if existing["fingerprint"] != fingerprint:
+                    raise IdempotencyConflict()
+                return json.loads(existing["result"]), False
+
+            created_at = db.execute("SELECT CURRENT_TIMESTAMP").fetchone()[0]
+            result = calculate()
+            approval_ids = []
+            for exception in result["exceptions"]:
+                if exception["type"] == "amount_mismatch":
+                    cursor = db.execute(
+                        "INSERT INTO approval_requests (action, payload, risk_tier) VALUES (?, ?, ?)",
+                        ("auto_resolve_mismatch", json.dumps({**exception, "requested_by": actor}), risk_tier),
+                    )
+                    approval_ids.append(cursor.lastrowid)
+            result = {**result, "run_id": str(uuid4()), "pending_approval_ids": approval_ids}
+            db.execute("""
+                INSERT INTO reconciliation_runs
+                    (run_id, actor, request_key, fingerprint, result, created_at, completed_at)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, (result["run_id"], actor, request_key, fingerprint, json.dumps(result, allow_nan=False), created_at))
+            return result, True
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=5)

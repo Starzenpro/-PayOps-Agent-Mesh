@@ -49,3 +49,10 @@ Analysts reconcile and run analytics. Reviewers list requests and record
 decisions. Auditors read the audit trail and create audit reports. Reviewers
 cannot decide their own requests. Preexisting requests without a verified
 submitter need a new reconciliation before they can be reviewed.
+
+Send an Idempotency-Key header to persist a reconciliation and its
+approval requests in one SQLite transaction. Reusing the key with the
+same authenticated analyst and ordered payload returns the stored result.
+Conflicting reuse returns HTTP 409. Requests without a key retain the
+original behavior. The separate audit file is written after the database
+commit and still requires durable delivery to close that failure window.
