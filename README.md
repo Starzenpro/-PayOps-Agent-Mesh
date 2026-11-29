@@ -32,6 +32,6 @@ python -m pytest -q --ignore=test_mcp_server.py
 
 ## Security and limits
 
-Keep the API and console bound to loopback. The demo accepts an operator label for decisions, and the queue is in memory. Authenticated roles, durable queue and replay protection, currency-aware reconciliation, dashboard usability validation and the MCP server remain outstanding. The hash chain detects internal record changes when checked against the earlier chain. Detecting tail deletion requires an external checkpoint. Do not use real payment records.
+Keep the API and console bound to loopback. The demo accepts an operator label for decisions, and approval requests and decisions persist in SQLite beside the audit file. Authenticated roles, reconciliation replay protection and atomic commits across SQLite and the audit file, currency-aware reconciliation, dashboard usability validation and the MCP server remain outstanding. The hash chain detects internal record changes when checked against the earlier chain. Detecting tail deletion requires an external checkpoint. Do not use real payment records.
 
 The original agent modules and dashboard were recovered from tracked history. The configuration and API modules are new implementations.
