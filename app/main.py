@@ -1,14 +1,17 @@
 """Local synthetic reconciliation API."""
 from dataclasses import asdict
 from datetime import date
+from hashlib import sha256
+import json
 from threading import Lock
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.agents.orchestrator import Orchestrator
 from app.auth import Identity, require_role
+from app.governance.sqlite_approvals import IdempotencyConflict
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -59,9 +62,28 @@ def records(transactions: list[Transaction]) -> list[dict]:
 
 
 @app.post("/reconcile")
-def reconcile(request: Reconciliation, identity: Identity = Depends(require_role('analyst'))):
+def reconcile(request: Reconciliation, identity: Identity = Depends(require_role('analyst')),
+              idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None):
     with operation_lock:
-        return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions), actor=identity.name)
+        if idempotency_key is None:
+            return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions), actor=identity.name)
+        fingerprint = sha256(json.dumps(request.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+        try:
+            result, created = orchestrator.approval_queue.reconcile_once(
+                identity.name, idempotency_key, fingerprint,
+                lambda: orchestrator.reconciliation_agent.reconcile(
+                    records(request.bank_transactions), records(request.ledger_transactions),
+                ),
+                orchestrator.risk_classifier.classify("auto_resolve_mismatch").risk_tier,
+            )
+        except IdempotencyConflict:
+            raise HTTPException(409, "Idempotency key already used for another request") from None
+        if created:
+            orchestrator.audit_log.append(
+                actor=identity.name, action="run_reconciliation",
+                details={"run_id": result["run_id"], "exception_count": result["exception_count"]}, risk_tier="low",
+            )
+        return result
 
 
 @app.get("/approvals/pending")
