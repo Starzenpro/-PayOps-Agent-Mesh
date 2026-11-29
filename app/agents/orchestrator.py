@@ -95,12 +95,7 @@ class Orchestrator:
 
     def decide_pending_action(self, action_id: int, approve: bool, decided_by: str) -> dict:
         pending = self.approval_queue.decide(action_id, approve=approve, decided_by=decided_by)
-        self.audit_log.append(
-            actor=decided_by,
-            action="approve_action" if approve else "reject_action",
-            details={"pending_action_id": action_id, "underlying_action": pending.action},
-            risk_tier=pending.risk_tier,
-        )
+        self.approval_queue.deliver_audit(self.audit_log)
         return {
             "id": pending.id,
             "action": pending.action,

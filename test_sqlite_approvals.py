@@ -36,3 +36,29 @@ def test_reconcile_once_rolls_back_and_serializes_retries(tmp_path):
     assert first[0] == second[0]
     assert sorted((first[1], second[1])) == [False, True]
     assert len(queue.pending()) == 1
+
+
+def test_outbox_recovers_without_duplicate_chain_events(tmp_path, monkeypatch):
+    from app.governance.audit_log import AuditLog
+
+    queue = SQLiteApprovalQueue(str(tmp_path / "runs.sqlite3"))
+    log = AuditLog(str(tmp_path / "audit.jsonl"))
+    result, _ = queue.reconcile_once(
+        "analyst", "retry", "fingerprint",
+        lambda: {"exceptions": [{"type": "amount_mismatch", "reference": "SYN-1"}]}, "high",
+    )
+    queue.decide(result["pending_approval_ids"][0], False, "reviewer")
+    append_once = log.append_once
+
+    def append_then_fail(*args, **kwargs):
+        append_once(*args, **kwargs)
+        raise OSError("interrupted delivery")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(log, "append_once", append_then_fail)
+        assert not queue.deliver_audit(log)
+    assert len(log.all_entries()) == 1
+    assert queue.deliver_audit(log)
+    assert queue.deliver_audit(log)
+    assert [entry.action for entry in log.all_entries()] == ["run_reconciliation", "reject_action"]
+    assert log.verify_chain()[0]

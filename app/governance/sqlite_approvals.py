@@ -44,6 +44,41 @@ class SQLiteApprovalQueue:
                 )
             """)
 
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS audit_outbox (
+                    sequence INTEGER PRIMARY KEY,
+                    event_id TEXT NOT NULL UNIQUE,
+                    event TEXT NOT NULL,
+                    delivered_at TEXT,
+                    attempts INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+
+    def deliver_audit(self, audit_log):
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("""
+                SELECT event_id, event FROM audit_outbox
+                WHERE delivered_at IS NULL ORDER BY sequence
+            """).fetchall()
+            for row in rows:
+                try:
+                    audit_log.append_once(row["event_id"], **json.loads(row["event"]))
+                except (OSError, ValueError):
+                    db.execute("UPDATE audit_outbox SET attempts = attempts + 1 WHERE event_id = ?", (row["event_id"],))
+                    return False
+                db.execute("""
+                    UPDATE audit_outbox SET delivered_at = CURRENT_TIMESTAMP, attempts = attempts + 1
+                    WHERE event_id = ?
+                """, (row["event_id"],))
+            return True
+
+    @staticmethod
+    def enqueue_audit(db, actor, action, details, risk_tier):
+        event = dict(actor=actor, action=action, details=details, risk_tier=risk_tier)
+        db.execute("INSERT INTO audit_outbox (event_id, event) VALUES (?, ?)",
+                   (str(uuid4()), json.dumps(event, allow_nan=False)))
+
     def reconcile_once(self, actor, request_key, fingerprint, calculate, risk_tier):
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -72,6 +107,10 @@ class SQLiteApprovalQueue:
                     (run_id, actor, request_key, fingerprint, result, created_at, completed_at)
                 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """, (result["run_id"], actor, request_key, fingerprint, json.dumps(result, allow_nan=False), created_at))
+            self.enqueue_audit(db, actor, "run_reconciliation", {
+                "run_id": result["run_id"], "approval_ids": approval_ids,
+                "exception_count": result.get("exception_count", len(result["exceptions"])),
+            }, "low")
             return result, True
 
     def _connect(self):
@@ -121,4 +160,8 @@ class SQLiteApprovalQueue:
                 raise KeyError(action_id)
             if not changed:
                 raise ValueError(f"Action {action_id} already {row['status']}")
+            self.enqueue_audit(
+                db, decided_by, "approve_action" if approve else "reject_action",
+                {"pending_action_id": action_id, "underlying_action": row["action"]}, row["risk_tier"],
+            )
             return self._action(row)

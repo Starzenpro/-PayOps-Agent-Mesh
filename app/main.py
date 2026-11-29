@@ -69,7 +69,7 @@ def reconcile(request: Reconciliation, identity: Identity = Depends(require_role
             return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions), actor=identity.name)
         fingerprint = sha256(json.dumps(request.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
         try:
-            result, created = orchestrator.approval_queue.reconcile_once(
+            result, _ = orchestrator.approval_queue.reconcile_once(
                 identity.name, idempotency_key, fingerprint,
                 lambda: orchestrator.reconciliation_agent.reconcile(
                     records(request.bank_transactions), records(request.ledger_transactions),
@@ -78,11 +78,7 @@ def reconcile(request: Reconciliation, identity: Identity = Depends(require_role
             )
         except IdempotencyConflict:
             raise HTTPException(409, "Idempotency key already used for another request") from None
-        if created:
-            orchestrator.audit_log.append(
-                actor=identity.name, action="run_reconciliation",
-                details={"run_id": result["run_id"], "exception_count": result["exception_count"]}, risk_tier="low",
-            )
+        orchestrator.approval_queue.deliver_audit(orchestrator.audit_log)
         return result
 
 
@@ -121,5 +117,6 @@ def analytics_summary(request: AnalyticsRequest, identity: Identity = Depends(re
 @app.get("/audit-log")
 def audit_log(identity: Identity = Depends(require_role('auditor'))):
     with operation_lock:
+        delivered = orchestrator.approval_queue.deliver_audit(orchestrator.audit_log)
         intact, error = orchestrator.audit_log.verify_chain()
-        return {"intact": intact, "error": error, "entries": [asdict(entry) for entry in orchestrator.audit_log.all_entries()]}
+        return {"intact": intact, "delivery_complete": delivered, "error": error, "entries": [asdict(entry) for entry in orchestrator.audit_log.all_entries()]}
