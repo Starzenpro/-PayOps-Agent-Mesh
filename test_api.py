@@ -1,8 +1,32 @@
+import hashlib
+import json
+import time
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 client = TestClient(app)
+analyst = {"Authorization": "Bearer " + "a" * 32}
+reviewer = {"Authorization": "Bearer " + "b" * 32}
+auditor = {"Authorization": "Bearer " + "c" * 32}
+
+
+@pytest.fixture(autouse=True)
+def identities(tmp_path, monkeypatch):
+    from app.main import orchestrator
+    from app.governance.audit_log import AuditLog
+    from app.governance.sqlite_approvals import SQLiteApprovalQueue
+
+    entries = [
+        {"sha256": hashlib.sha256((letter * 32).encode()).hexdigest(),
+         "name": letter, "roles": roles, "expires_at": time.time() + 60}
+        for letter, roles in (("a", ["analyst", "reviewer"]), ("b", ["reviewer"]), ("c", ["auditor"]))
+    ]
+    monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(entries))
+    monkeypatch.setattr(orchestrator, "approval_queue", SQLiteApprovalQueue(str(tmp_path / "queue.sqlite3")))
+    monkeypatch.setattr(orchestrator, "audit_log", AuditLog(str(tmp_path / "audit.jsonl")))
 
 BANK = [
     {"txn_id": "B1", "date": "2026-09-01", "description": "Wire", "amount": 1000.00, "reference": "API-INV-1"},
@@ -21,7 +45,7 @@ def test_health_endpoint():
 
 
 def test_reconcile_endpoint_flags_mismatch_and_queues_approval():
-    resp = client.post("/reconcile", json={"bank_transactions": BANK, "ledger_transactions": LEDGER})
+    resp = client.post("/reconcile", headers=analyst, json={"bank_transactions": BANK, "ledger_transactions": LEDGER})
     assert resp.status_code == 200
     body = resp.json()
     assert body["matched_count"] == 1
@@ -30,24 +54,24 @@ def test_reconcile_endpoint_flags_mismatch_and_queues_approval():
 
 
 def test_pending_approvals_then_decide():
-    client.post("/reconcile", json={"bank_transactions": BANK, "ledger_transactions": LEDGER})
-    pending = client.get("/approvals/pending").json()
+    client.post("/reconcile", headers=analyst, json={"bank_transactions": BANK, "ledger_transactions": LEDGER})
+    pending = client.get("/approvals/pending", headers=reviewer).json()
     assert len(pending) >= 1
     action_id = pending[0]["id"]
 
-    resp = client.post(f"/approvals/{action_id}/decide", json={"approve": True, "decided_by": "king"})
+    resp = client.post(f"/approvals/{action_id}/decide", headers=reviewer, json={"approve": True})
     assert resp.status_code == 200
     assert resp.json()["status"] == "approved"
 
 
 def test_deciding_unknown_approval_returns_404():
-    resp = client.post("/approvals/999999/decide", json={"approve": True, "decided_by": "king"})
+    resp = client.post("/approvals/999999/decide", headers=reviewer, json={"approve": True})
     assert resp.status_code == 404
 
 
 def test_audit_report_endpoint():
     resp = client.post(
-        "/audit-report",
+        "/audit-report", headers=auditor,
         json={"period_label": "2026-09", "reconciliation_summary": {"matched_count": 1, "exception_count": 1, "exceptions": []}},
     )
     assert resp.status_code == 200
@@ -56,7 +80,7 @@ def test_audit_report_endpoint():
 
 def test_analytics_summary_endpoint():
     resp = client.post(
-        "/analytics-summary",
+        "/analytics-summary", headers=analyst,
         json={"transactions": BANK},
     )
     assert resp.status_code == 200
@@ -64,19 +88,31 @@ def test_analytics_summary_endpoint():
 
 
 def test_audit_log_endpoint_reports_intact_chain():
-    resp = client.get("/audit-log")
+    resp = client.get("/audit-log", headers=auditor)
     assert resp.status_code == 200
     assert resp.json()["intact"] is True
 
 def test_reconciliation_rejects_invalid_transaction():
     invalid = {**BANK[0], "amount": 1_000_000_001}
-    resp = client.post("/reconcile", json={"bank_transactions": [invalid], "ledger_transactions": LEDGER})
+    resp = client.post("/reconcile", headers=analyst, json={"bank_transactions": [invalid], "ledger_transactions": LEDGER})
     assert resp.status_code == 422
 
 
 def test_approval_decision_cannot_be_repeated():
-    result = client.post("/reconcile", json={"bank_transactions": BANK, "ledger_transactions": LEDGER}).json()
+    result = client.post("/reconcile", headers=analyst, json={"bank_transactions": BANK, "ledger_transactions": LEDGER}).json()
     action_id = result["pending_approval_ids"][0]
     path = f"/approvals/{action_id}/decide"
-    assert client.post(path, json={"approve": False, "decided_by": "reviewer"}).status_code == 200
-    assert client.post(path, json={"approve": True, "decided_by": "reviewer"}).status_code == 409
+    assert client.post(path, headers=reviewer, json={"approve": False}).status_code == 200
+    assert client.post(path, headers=reviewer, json={"approve": True}).status_code == 409
+
+
+def test_role_boundaries_and_independent_review():
+    payload = {"bank_transactions": BANK, "ledger_transactions": LEDGER}
+    assert client.get("/approvals/pending").status_code == 401
+    assert client.post("/reconcile", headers=reviewer, json=payload).status_code == 403
+    result = client.post("/reconcile", headers=analyst, json=payload).json()
+    action_id = result["pending_approval_ids"][0]
+    path = f"/approvals/{action_id}/decide"
+    assert client.post(path, headers=analyst, json={"approve": True}).status_code == 403
+    assert client.post(path, headers=reviewer, json={"approve": True, "decided_by": "spoof"}).status_code == 422
+    assert client.post(path, headers=reviewer, json={"approve": False}).json()["decided_by"] == "b"

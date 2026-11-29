@@ -4,10 +4,11 @@ from datetime import date
 from threading import Lock
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.agents.orchestrator import Orchestrator
+from app.auth import Identity, require_role
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -30,8 +31,8 @@ class Reconciliation(BaseModel):
 
 
 class Decision(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     approve: bool
-    decided_by: Text
 
 
 class AuditRequest(BaseModel):
@@ -58,22 +59,25 @@ def records(transactions: list[Transaction]) -> list[dict]:
 
 
 @app.post("/reconcile")
-def reconcile(request: Reconciliation):
+def reconcile(request: Reconciliation, identity: Identity = Depends(require_role('analyst'))):
     with operation_lock:
-        return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions))
+        return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions), actor=identity.name)
 
 
 @app.get("/approvals/pending")
-def pending():
+def pending(identity: Identity = Depends(require_role('reviewer'))):
     with operation_lock:
         return [asdict(action) for action in orchestrator.approval_queue.pending()]
 
 
 @app.post("/approvals/{action_id}/decide")
-def decide(action_id: int, request: Decision):
+def decide(action_id: int, request: Decision, identity: Identity = Depends(require_role('reviewer'))):
     with operation_lock:
         try:
-            return orchestrator.decide_pending_action(action_id, request.approve, request.decided_by)
+            owner = orchestrator.approval_queue.get(action_id).payload.get("requested_by")
+            if not owner or owner == identity.name:
+                raise HTTPException(403, "Independent review requires a known submitter")
+            return orchestrator.decide_pending_action(action_id, request.approve, identity.name)
         except KeyError:
             raise HTTPException(404, "Approval not found") from None
         except ValueError:
@@ -81,19 +85,19 @@ def decide(action_id: int, request: Decision):
 
 
 @app.post("/audit-report")
-def audit_report(request: AuditRequest):
+def audit_report(request: AuditRequest, identity: Identity = Depends(require_role('auditor'))):
     with operation_lock:
-        return orchestrator.run_audit_report(request.period_label, request.reconciliation_summary)
+        return orchestrator.run_audit_report(request.period_label, request.reconciliation_summary, actor=identity.name)
 
 
 @app.post("/analytics-summary")
-def analytics_summary(request: AnalyticsRequest):
+def analytics_summary(request: AnalyticsRequest, identity: Identity = Depends(require_role('analyst'))):
     with operation_lock:
-        return orchestrator.run_analytics_summary(records(request.transactions))
+        return orchestrator.run_analytics_summary(records(request.transactions), actor=identity.name)
 
 
 @app.get("/audit-log")
-def audit_log():
+def audit_log(identity: Identity = Depends(require_role('auditor'))):
     with operation_lock:
         intact, error = orchestrator.audit_log.verify_chain()
         return {"intact": intact, "error": error, "entries": [asdict(entry) for entry in orchestrator.audit_log.all_entries()]}
