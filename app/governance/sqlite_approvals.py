@@ -17,6 +17,7 @@ class SQLiteApprovalQueue:
         self.path = path
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS approval_requests (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,6 +55,10 @@ class SQLiteApprovalQueue:
                 )
             """)
 
+            columns = {column["name"] for column in db.execute("PRAGMA table_info(reconciliation_runs)")}
+            if "authenticated_subject" not in columns:
+                db.execute("ALTER TABLE reconciliation_runs ADD COLUMN authenticated_subject INTEGER NOT NULL DEFAULT 0")
+
     def deliver_audit(self, audit_log):
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -79,15 +84,16 @@ class SQLiteApprovalQueue:
         db.execute("INSERT INTO audit_outbox (event_id, event) VALUES (?, ?)",
                    (str(uuid4()), json.dumps(event, allow_nan=False)))
 
-    def reconcile_once(self, actor, request_key, fingerprint, calculate, risk_tier):
+    def reconcile_once(self, actor, request_key, fingerprint, calculate, risk_tier, *, authenticated_subject=False):
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             existing = db.execute(
-                "SELECT fingerprint, result FROM reconciliation_runs WHERE actor = ? AND request_key = ?",
+                "SELECT fingerprint, result, authenticated_subject FROM reconciliation_runs WHERE actor = ? AND request_key = ?",
                 (actor, request_key),
             ).fetchone()
             if existing is not None:
-                if existing["fingerprint"] != fingerprint:
+                if (existing["fingerprint"] != fingerprint
+                        or existing["authenticated_subject"] != authenticated_subject):
                     raise IdempotencyConflict()
                 return json.loads(existing["result"]), False
 
@@ -98,15 +104,19 @@ class SQLiteApprovalQueue:
                 if exception["type"] == "amount_mismatch":
                     cursor = db.execute(
                         "INSERT INTO approval_requests (action, payload, risk_tier) VALUES (?, ?, ?)",
-                        ("auto_resolve_mismatch", json.dumps({**exception, "requested_by": actor}), risk_tier),
+                        ("auto_resolve_mismatch", json.dumps({
+                            **exception, "requested_by": actor,
+                            **({"requested_by_subject": actor} if authenticated_subject else {}),
+                        }), risk_tier),
                     )
                     approval_ids.append(cursor.lastrowid)
             result = {**result, "run_id": str(uuid4()), "pending_approval_ids": approval_ids}
             db.execute("""
                 INSERT INTO reconciliation_runs
-                    (run_id, actor, request_key, fingerprint, result, created_at, completed_at)
-                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (result["run_id"], actor, request_key, fingerprint, json.dumps(result, allow_nan=False), created_at))
+                    (run_id, actor, request_key, fingerprint, result, created_at, completed_at, authenticated_subject)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+            """, (result["run_id"], actor, request_key, fingerprint,
+                  json.dumps(result, allow_nan=False), created_at, authenticated_subject))
             self.enqueue_audit(db, actor, "run_reconciliation", {
                 "run_id": result["run_id"], "approval_ids": approval_ids,
                 "exception_count": result.get("exception_count", len(result["exceptions"])),

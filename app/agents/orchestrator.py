@@ -37,7 +37,8 @@ class Orchestrator:
         self.audit_agent = AuditAgent()
         self.analytics_agent = AnalyticsAgent()
 
-    def run_reconciliation(self, bank_transactions: list[dict], ledger_transactions: list[dict], actor: str = "system") -> dict:
+    def run_reconciliation(self, bank_transactions: list[dict], ledger_transactions: list[dict], actor: str = "system",
+                           *, authenticated_subject: bool = False) -> dict:
         classification = self.risk_classifier.classify("flag_exception")
         result = self.reconciliation_agent.reconcile(bank_transactions, ledger_transactions)
 
@@ -57,7 +58,8 @@ class Orchestrator:
             if exc["type"] == "amount_mismatch":
                 pending = self.approval_queue.submit(
                     action="auto_resolve_mismatch",
-                    payload={**exc, "requested_by": actor},
+                    payload={**exc, "requested_by": actor,
+                             **({"requested_by_subject": actor} if authenticated_subject else {})},
                     risk_tier=resolve_classification.risk_tier,
                 )
                 pending_ids.append(pending.id)
