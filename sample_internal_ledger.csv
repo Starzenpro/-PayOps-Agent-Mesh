@@ -1,8 +1,8 @@
-txn_id,date,description,amount,reference
-LED-101,2026-09-01,Acme Traders invoice settlement,15420.00,INV-8841
-LED-102,2026-09-01,Card batch 4471 net of processor fee,2296.10,BATCH-4471
-LED-103,2026-09-02,Kite Logistics invoice settlement,8900.00,INV-8842
-LED-104,2026-09-03,Sable Retail invoice settlement,61200.00,INV-8845
-LED-105,2026-09-03,Sable Retail refund,-1200.00,RFD-2201
-LED-106,2026-09-04,Card batch 4472 net of processor fee,2298.10,BATCH-4472
-LED-107,2026-09-05,Pending wire - Nova Freight,4300.00,INV-8850
+txn_id,date,description,amount,reference,currency
+LED-101,2026-09-01,Acme Traders invoice settlement,15420.00,INV-8841,USD
+LED-102,2026-09-01,Card batch 4471 net of processor fee,2296.10,BATCH-4471,USD
+LED-103,2026-09-02,Kite Logistics invoice settlement,8900.00,INV-8842,USD
+LED-104,2026-09-03,Sable Retail invoice settlement,61200.00,INV-8845,USD
+LED-105,2026-09-03,Sable Retail refund,-1200.00,RFD-2201,USD
+LED-106,2026-09-04,Card batch 4472 net of processor fee,2298.10,BATCH-4472,USD
+LED-107,2026-09-05,Pending wire - Nova Freight,4300.00,INV-8850,USD

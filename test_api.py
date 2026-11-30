@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
-analyst = {"Authorization": "Bearer " + "a" * 32}
+analyst = {"Authorization": "Bearer " + "a" * 32, "Idempotency-Key": "synthetic-default"}
 reviewer = {"Authorization": "Bearer " + "b" * 32}
 auditor = {"Authorization": "Bearer " + "c" * 32}
 
@@ -29,12 +29,12 @@ def identities(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "audit_log", AuditLog(str(tmp_path / "audit.jsonl")))
 
 BANK = [
-    {"txn_id": "B1", "date": "2026-09-01", "description": "Wire", "amount": 1000.00, "reference": "API-INV-1"},
-    {"txn_id": "B2", "date": "2026-09-01", "description": "Card batch", "amount": 500.00, "reference": "API-BATCH-1"},
+    {"txn_id": "B1", "date": "2026-09-01", "description": "Wire", "amount": "1000.00", "currency": "USD", "reference": "API-INV-1"},
+    {"txn_id": "B2", "date": "2026-09-01", "description": "Card batch", "amount": "500.00", "currency": "USD", "reference": "API-BATCH-1"},
 ]
 LEDGER = [
-    {"txn_id": "L1", "date": "2026-09-01", "description": "Wire", "amount": 1000.00, "reference": "API-INV-1"},
-    {"txn_id": "L2", "date": "2026-09-01", "description": "Card batch net of fee", "amount": 485.00, "reference": "API-BATCH-1"},
+    {"txn_id": "L1", "date": "2026-09-01", "description": "Wire", "amount": "1000.00", "currency": "USD", "reference": "API-INV-1"},
+    {"txn_id": "L2", "date": "2026-09-01", "description": "Card batch net of fee", "amount": "485.00", "currency": "USD", "reference": "API-BATCH-1"},
 ]
 
 
@@ -79,9 +79,11 @@ def test_audit_report_endpoint():
 
 
 def test_analytics_summary_endpoint():
+    legacy = [{key: value for key, value in row.items() if key != "currency"} for row in BANK]
+    legacy[0]["amount"] = 1000.0
     resp = client.post(
         "/analytics-summary", headers=analyst,
-        json={"transactions": BANK},
+        json={"transactions": legacy},
     )
     assert resp.status_code == 200
     assert resp.json()["transaction_count"] == 2
@@ -150,3 +152,60 @@ def test_renaming_revocation_and_conflicting_subjects(monkeypatch):
     identities[1]["id"] = identities[0]["id"]
     monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(identities))
     assert client.get("/approvals/pending", headers=reviewer).status_code == 503
+
+
+def test_financial_validation_and_history_use_stable_scope():
+    assert client.get("/session", headers=analyst).json()["roles"] == ["analyst", "reviewer"]
+    payload = {"bank_transactions": BANK, "ledger_transactions": LEDGER}
+    duplicate = {**payload, "bank_transactions": [BANK[0], {**BANK[0], "txn_id": "B3"}]}
+    assert client.post("/reconcile", headers=analyst, json=duplicate).status_code == 422
+    mixed = {**payload, "ledger_transactions": [{**LEDGER[0], "currency": "ZAR"}]}
+    assert client.post("/reconcile", headers=analyst, json=mixed).status_code == 422
+    payload["bank_transactions"] = [{**BANK[0], "amount": "10.10"}]
+    payload["ledger_transactions"] = [{**LEDGER[0], "amount": "10.09"}]
+    run = client.post("/reconcile", headers=analyst, json=payload).json()
+    assert run["matched_count"] == 1
+    assert client.get("/reconciliations", headers=analyst).json()[0]["run_id"] == run["run_id"]
+    assert client.get("/reconciliations", headers=reviewer).status_code == 403
+    assert client.get("/audit-delivery", headers=auditor).json()["pending"] == 0
+
+
+def test_retry_canonicalizes_exact_amounts_and_issues_one_approval():
+    payload = {"bank_transactions": [{**BANK[0], "amount": "10.0"}],
+               "ledger_transactions": [{**LEDGER[0], "amount": "-0.00"}]}
+    auth_only = {"Authorization": analyst["Authorization"]}
+    assert client.post("/reconcile", headers=auth_only, json=payload).status_code == 422
+    no_currency = {key: value for key, value in BANK[0].items() if key != "currency"}
+    assert client.post("/reconcile", headers=analyst, json={
+        "bank_transactions": [no_currency], "ledger_transactions": [],
+    }).status_code == 422
+    first = client.post("/reconcile", headers=analyst, json=payload)
+    assert first.status_code == 200
+    canonical = first.json()
+    mismatch, = canonical["exceptions"]
+    assert mismatch["amount_diff"] == "10.00"
+    assert mismatch["ledger_transaction"]["amount"] == "0.00"
+    payload["bank_transactions"][0]["amount"] = 10
+    payload["ledger_transactions"][0]["amount"] = "0.000"
+    assert client.post("/reconcile", headers=analyst, json=payload).json() == canonical
+    assert [item["id"] for item in client.get("/approvals/pending", headers=reviewer).json()] == canonical["pending_approval_ids"]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("currency", None), ("currency", "JPY"), ("amount", True), ("amount", 0.01),
+    ("amount", "0.005"), ("amount", "1000000000.01"), ("amount", "-1000000000.01"),
+])
+def test_rejects_ambiguous_or_out_of_range_monetary_input(field, value):
+    transaction = {**BANK[0], field: value}
+    assert client.post("/reconcile", headers=analyst, json={
+        "bank_transactions": [transaction], "ledger_transactions": [],
+    }).status_code == 422
+
+
+def test_signed_amount_limits_preserve_exact_difference():
+    response = client.post("/reconcile", headers=analyst, json={
+        "bank_transactions": [{**BANK[0], "amount": "-1000000000.00"}],
+        "ledger_transactions": [{**LEDGER[0], "amount": "1000000000.00"}],
+    })
+    assert response.status_code == 200
+    assert response.json()["exceptions"][0]["amount_diff"] == "-2000000000.00"

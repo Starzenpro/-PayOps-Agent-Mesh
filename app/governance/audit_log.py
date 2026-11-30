@@ -45,8 +45,10 @@ GENESIS_HASH = "0" * 64
 
 
 class AuditLog:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, create: bool = True) -> None:
         self._path = path
+        if not create:
+            return
         os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
         if not os.path.exists(path):
             open(path, "a").close()
@@ -95,8 +97,8 @@ class AuditLog:
     def verify_chain(self) -> tuple[bool, str | None]:
         entries = self._read_all()
         prev_hash = GENESIS_HASH
-        for entry in entries:
-            if entry.prev_hash != prev_hash:
+        for sequence, entry in enumerate(entries, start=1):
+            if entry.seq != sequence or entry.prev_hash != prev_hash:
                 return False, f"broken link before seq={entry.seq}"
             recomputed = entry.compute_hash()
             if recomputed != entry.entry_hash:

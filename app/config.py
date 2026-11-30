@@ -1,5 +1,6 @@
 """Settings for the synthetic, offline PayOps demo."""
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import lru_cache
 from os import getenv
 
@@ -8,7 +9,7 @@ from os import getenv
 class Settings:
     audit_log_path: str
     anomaly_z_threshold: float = 2.0
-    reconciliation_amount_tolerance: float = 0.01
+    reconciliation_amount_tolerance: Decimal = Decimal("0.01")
     anthropic_configured: bool = False
 
 

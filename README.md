@@ -32,7 +32,8 @@ python -m pytest -q --ignore=test_mcp_server.py
 
 ## Security and limits
 
-Keep the API and console bound to loopback. The demo accepts an operator label for decisions, and approval requests and decisions persist in SQLite beside the audit file. Authenticated roles, reconciliation replay protection and atomic commits across SQLite and the audit file, currency-aware reconciliation, dashboard usability validation and the MCP server remain outstanding. The hash chain detects internal record changes when checked against the earlier chain. Detecting tail deletion requires an external checkpoint. Do not use real payment records.
+Bind the API, MCP server and console to loopback and use synthetic records.
+Reconciliation and decisions persist in SQLite beside the audit file.
 
 The original agent modules and dashboard were recovered from tracked history. The configuration and API modules are new implementations.
 
@@ -51,14 +52,58 @@ decisions. Auditors read the audit trail and create audit reports. Reviewers
 cannot decide their own requests. Preexisting requests without a verified
 submitter need a new reconciliation before they can be reviewed.
 
-Send an Idempotency-Key header to persist a reconciliation and its
-approval requests in one SQLite transaction. Reusing the key with the
-same authenticated analyst and ordered payload returns the stored result.
-Conflicting reuse returns HTTP 409. Requests without a key retain the
-original behavior. Keyed reconciliations and approval decisions enqueue audit events in their
-SQLite transactions. The single-process demo retries pending delivery on
-keyed reconciliation and audit reads. The chain stores each event ID to
-prevent duplicate appends after interruption. Keep one API process and one
-audit writer. A malformed or partially written audit line requires operator
-repair from trusted evidence before delivery can continue. External
-checkpoints are required to detect tail truncation.
+Send an `Idempotency-Key` header for every reconciliation, and reuse the key
+for each retry. The same stable analyst ID and equivalent ordered payload
+return the stored result and approval IDs. Conflicting reuse returns HTTP 409.
+Keys from older payload formats can return 409 because their fingerprints
+predate this contract. Consult the existing run history before deciding
+whether to submit new work.
+Historical name-attributed records retain their original ownership text.
+Pending requests with unverifiable submitters need fresh reconciliation.
+
+Each transaction requires `USD`, `ZAR`, `EUR`, or `GBP`. All transactions in
+one reconciliation use the same currency. Send decimal strings or whole JSON
+numbers within ±1,000,000,000. Amounts must be exact multiples of one cent.
+The calculation uses Decimal and half-even rounding for cent differences.
+New transaction amounts and differences serialize as fixed two-place JSON
+strings. Equivalent amounts such as `10`, `"10.0"`, and `"10.00"` produce the
+same fingerprint. Existing stored results retain their historical format.
+Duplicate transaction IDs or references on one side are rejected.
+
+Reconciliations and decisions enqueue audit events transactionally. Audit
+reports and analytics summaries also use the outbox. The auditor can see
+pending counts, attempts and the oldest sanitized failure via
+`GET /audit-delivery`, and retry a batch via `POST /audit-delivery`. Keep one
+API process and one writer. Restore malformed audit content from trusted
+evidence before retrying delivery.
+
+For an external checkpoint, securely retain a verified entry's sequence
+number, entry hash, UTC timestamp and the audit file identity outside this
+service. On recovery, verify the chain, find that exact sequence and compare
+its hash, then check the outbox independently. Missing or mismatched
+checkpoint entries indicate a recovery discrepancy. An intact current chain
+alone cannot establish historical completeness or delivery.
+
+## Read-only MCP
+
+With the same `AUDIT_LOG_PATH` and bearer configuration as the API, start
+`uvicorn app.mcp_server:app --host 127.0.0.1 --port 8001`. Configure a
+Streamable HTTP MCP client with `http://127.0.0.1:8001/mcp` and its assigned
+Authorization bearer header. The six tools cover run summaries, transaction
+and exception lookup, approval status, risk summaries and local audit
+verification. Analysts can access their own verified runs, reviewers can
+read approval state, and auditors can inspect both. Run `python -m pytest -q`
+to verify authentication, discovery and read-only calls against stored fixtures.
+
+Authenticated discovery intentionally shares the same static tool names and
+schemas across roles for client interoperability. Discovery grants no
+execution rights and contains no run, transaction or approval data.
+Each invocation enforces its role and ownership policy. Audit verification
+reports local chain integrity and pending delivery separately. External
+checkpoint verification requires an independent copy.
+
+For the operations console, run `streamlit run dashboard_app.py --server.address 127.0.0.1`.
+Enter an analyst token, upload the two tracked synthetic CSVs, and supply a
+stable idempotency key. Reuse the same key and payload to replay the stored run. Use the
+reviewer token to decide the pending action and the auditor token to check
+outbox delivery and the hash chain.
