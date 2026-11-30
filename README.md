@@ -54,5 +54,10 @@ Send an Idempotency-Key header to persist a reconciliation and its
 approval requests in one SQLite transaction. Reusing the key with the
 same authenticated analyst and ordered payload returns the stored result.
 Conflicting reuse returns HTTP 409. Requests without a key retain the
-original behavior. The separate audit file is written after the database
-commit and still requires durable delivery to close that failure window.
+original behavior. Keyed reconciliations and approval decisions enqueue audit events in their
+SQLite transactions. The single-process demo retries pending delivery on
+keyed reconciliation and audit reads. The chain stores each event ID to
+prevent duplicate appends after interruption. Keep one API process and one
+audit writer. A malformed or partially written audit line requires operator
+repair from trusted evidence before delivery can continue. External
+checkpoints are required to detect tail truncation.

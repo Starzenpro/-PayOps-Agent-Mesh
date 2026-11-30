@@ -76,7 +76,18 @@ class AuditLog:
         entry.entry_hash = entry.compute_hash()
         with open(self._path, "a") as f:
             f.write(json.dumps(asdict(entry)) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
         return entry
+
+    def append_once(self, event_id: str, actor: str, action: str, details: dict, risk_tier: str):
+        intact, error = self.verify_chain()
+        if not intact:
+            raise ValueError(error)
+        for entry in self.all_entries():
+            if entry.details.get("outbox_event_id") == event_id:
+                return entry
+        return self.append(actor, action, {**details, "outbox_event_id": event_id}, risk_tier)
 
     def all_entries(self) -> list[AuditEntry]:
         return self._read_all()
