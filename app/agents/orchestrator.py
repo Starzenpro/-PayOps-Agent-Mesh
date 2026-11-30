@@ -76,23 +76,18 @@ class Orchestrator:
     def run_audit_report(self, period_label: str, reconciliation_summary: dict, actor: str = "system") -> dict:
         classification = self.risk_classifier.classify("generate_audit_report")
         result = self.audit_agent.generate_report(period_label, reconciliation_summary)
-        self.audit_log.append(
-            actor=actor,
-            action="generate_audit_report",
-            details={"period_label": period_label},
-            risk_tier=classification.risk_tier,
-        )
+        self.approval_queue.record_audit(actor, "generate_audit_report",
+                                        {"period_label": period_label}, classification.risk_tier)
+        self.approval_queue.deliver_audit(self.audit_log)
         return result
 
     def run_analytics_summary(self, transactions: list[dict], actor: str = "system") -> dict:
         classification = self.risk_classifier.classify("generate_analytics_summary")
         result = self.analytics_agent.summarize(transactions)
-        self.audit_log.append(
-            actor=actor,
-            action="generate_analytics_summary",
-            details={"transaction_count": result["transaction_count"], "anomaly_count": len(result["anomalies"])},
-            risk_tier=classification.risk_tier,
-        )
+        self.approval_queue.record_audit(actor, "generate_analytics_summary", {
+            "transaction_count": result["transaction_count"], "anomaly_count": len(result["anomalies"]),
+        }, classification.risk_tier)
+        self.approval_queue.deliver_audit(self.audit_log)
         return result
 
     def decide_pending_action(self, action_id: int, approve: bool, decided_by: str) -> dict:

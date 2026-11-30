@@ -150,3 +150,19 @@ def test_renaming_revocation_and_conflicting_subjects(monkeypatch):
     identities[1]["id"] = identities[0]["id"]
     monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(identities))
     assert client.get("/approvals/pending", headers=reviewer).status_code == 503
+
+
+def test_financial_validation_and_history_use_stable_scope():
+    assert client.get("/session", headers=analyst).json()["roles"] == ["analyst", "reviewer"]
+    payload = {"bank_transactions": BANK, "ledger_transactions": LEDGER}
+    duplicate = {**payload, "bank_transactions": [BANK[0], {**BANK[0], "txn_id": "B3"}]}
+    assert client.post("/reconcile", headers=analyst, json=duplicate).status_code == 422
+    mixed = {**payload, "ledger_transactions": [{**LEDGER[0], "currency": "ZAR"}]}
+    assert client.post("/reconcile", headers=analyst, json=mixed).status_code == 422
+    payload["bank_transactions"] = [{**BANK[0], "amount": "10.10"}]
+    payload["ledger_transactions"] = [{**LEDGER[0], "amount": "10.09"}]
+    run = client.post("/reconcile", headers=analyst, json=payload).json()
+    assert run["matched_count"] == 1
+    assert client.get("/reconciliations", headers=analyst).json()[0]["run_id"] == run["run_id"]
+    assert client.get("/reconciliations", headers=reviewer).status_code == 403
+    assert client.get("/audit-delivery", headers=auditor).json()["pending"] == 0

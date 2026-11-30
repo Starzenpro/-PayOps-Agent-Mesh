@@ -62,3 +62,20 @@ def test_outbox_recovers_without_duplicate_chain_events(tmp_path, monkeypatch):
     assert queue.deliver_audit(log)
     assert [entry.action for entry in log.all_entries()] == ["run_reconciliation", "reject_action"]
     assert log.verify_chain()[0]
+
+
+def test_invalid_audit_events_remain_visible(tmp_path):
+    from contextlib import closing
+
+    from app.governance.audit_log import AuditLog
+    queue = SQLiteApprovalQueue(str(tmp_path / "runs.sqlite3"))
+    log = AuditLog(str(tmp_path / "audit.jsonl"))
+    queue.record_audit("id:auditor", "test_event", {}, "low")
+    with closing(queue._connect()) as db, db:
+        db.execute("UPDATE audit_outbox SET event = ?", ('{"details":"invalid"}',))
+    assert not queue.deliver_audit(log)
+    status = queue.audit_delivery_status()
+    assert status["pending"] == 1
+    assert status["oldest_pending"]["attempts"] == 1
+    assert status["oldest_pending"]["last_error"] == "invalid_audit_event"
+    assert log.all_entries() == []

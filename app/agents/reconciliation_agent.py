@@ -7,6 +7,7 @@ deterministic (no LLM in the numbers path) — see
 app/providers/claude_provider.py for why.
 """
 from __future__ import annotations
+from decimal import Decimal, ROUND_HALF_EVEN
 
 from app.config import get_settings
 from app.providers.claude_provider import get_narrative_provider
@@ -45,8 +46,10 @@ class ReconciliationAgent:
                 )
                 continue
             ledger_txn = ledger_by_ref[ref]
-            diff = round(bank_txn["amount"] - ledger_txn["amount"], 2)
-            if abs(diff) <= self._tolerance:
+            diff = (Decimal(str(bank_txn["amount"])) - Decimal(str(ledger_txn["amount"]))).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_EVEN,
+            )
+            if abs(diff) <= Decimal(str(self._tolerance)):
                 matches.append({"reference": ref, "bank_transaction": bank_txn, "ledger_transaction": ledger_txn})
             else:
                 exceptions.append(
@@ -55,7 +58,7 @@ class ReconciliationAgent:
                         "reference": ref,
                         "bank_transaction": bank_txn,
                         "ledger_transaction": ledger_txn,
-                        "amount_diff": diff,
+                        "amount_diff": float(diff),
                         "reason": (
                             f"Bank amount and ledger amount differ by {diff:.2f} "
                             "(commonly a processor fee not yet booked internally)."

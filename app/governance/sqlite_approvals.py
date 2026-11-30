@@ -54,29 +54,61 @@ class SQLiteApprovalQueue:
                     attempts INTEGER NOT NULL DEFAULT 0
                 )
             """)
-
             columns = {column["name"] for column in db.execute("PRAGMA table_info(reconciliation_runs)")}
             if "authenticated_subject" not in columns:
                 db.execute("ALTER TABLE reconciliation_runs ADD COLUMN authenticated_subject INTEGER NOT NULL DEFAULT 0")
+            columns = {column["name"] for column in db.execute("PRAGMA table_info(audit_outbox)")}
+            if "last_error" not in columns:
+                db.execute("ALTER TABLE audit_outbox ADD COLUMN last_error TEXT")
 
     def deliver_audit(self, audit_log):
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute("""
                 SELECT event_id, event FROM audit_outbox
-                WHERE delivered_at IS NULL ORDER BY sequence
+                WHERE delivered_at IS NULL ORDER BY sequence LIMIT 100
             """).fetchall()
             for row in rows:
                 try:
-                    audit_log.append_once(row["event_id"], **json.loads(row["event"]))
-                except (OSError, ValueError):
-                    db.execute("UPDATE audit_outbox SET attempts = attempts + 1 WHERE event_id = ?", (row["event_id"],))
+                    event = json.loads(row["event"])
+                    if (not isinstance(event, dict) or set(event) != {"actor", "action", "details", "risk_tier"}
+                            or not isinstance(event["details"], dict)
+                            or any(not isinstance(event[key], str) or not event[key].strip()
+                                   for key in ("actor", "action", "risk_tier"))):
+                        raise ValueError("Invalid event envelope")
+                    audit_log.append_once(row["event_id"], **event)
+                except (OSError, ValueError, TypeError, KeyError) as error:
+                    category = "write_failed" if isinstance(error, OSError) else "invalid_audit_event"
+                    db.execute("UPDATE audit_outbox SET attempts = attempts + 1, last_error = ? WHERE event_id = ?",
+                               (category, row["event_id"]))
                     return False
                 db.execute("""
-                    UPDATE audit_outbox SET delivered_at = CURRENT_TIMESTAMP, attempts = attempts + 1
+                    UPDATE audit_outbox SET delivered_at = CURRENT_TIMESTAMP, attempts = attempts + 1, last_error = NULL
                     WHERE event_id = ?
                 """, (row["event_id"],))
-            return True
+            return db.execute("SELECT 1 FROM audit_outbox WHERE delivered_at IS NULL LIMIT 1").fetchone() is None
+
+    def audit_delivery_status(self):
+        with closing(self._connect()) as db:
+            count = db.execute("SELECT COUNT(*) FROM audit_outbox WHERE delivered_at IS NULL").fetchone()[0]
+            row = db.execute("""
+                SELECT event_id, attempts, last_error FROM audit_outbox
+                WHERE delivered_at IS NULL ORDER BY sequence LIMIT 1
+            """).fetchone()
+            return {"pending": count, "oldest_pending": dict(row) if row is not None else None}
+
+    def record_audit(self, actor, action, details, risk_tier):
+        with closing(self._connect()) as db, db:
+            self.enqueue_audit(db, actor, action, details, risk_tier)
+
+    def recent_runs(self, owner, limit):
+        with closing(self._connect()) as db:
+            rows = db.execute("""
+                SELECT run_id, created_at, result FROM reconciliation_runs
+                WHERE authenticated_subject = 1 AND actor = ?
+                ORDER BY rowid DESC LIMIT ?
+            """, (owner, limit)).fetchall()
+        return [{**json.loads(row["result"]), "created_at": row["created_at"]} for row in rows]
 
     @staticmethod
     def enqueue_audit(db, actor, action, details, risk_tier):
