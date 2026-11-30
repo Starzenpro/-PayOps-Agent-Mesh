@@ -13,6 +13,12 @@ from app.config import get_settings
 from app.providers.claude_provider import get_narrative_provider
 
 settings = get_settings()
+CENT = Decimal("0.01")
+
+
+def money_text(amount: Decimal) -> str:
+    cents = amount.quantize(CENT, rounding=ROUND_HALF_EVEN)
+    return format(cents if cents else Decimal("0.00"), ".2f")
 
 SYSTEM_PROMPT = (
     "You are a payments reconciliation analyst. Summarise the reconciliation "
@@ -23,13 +29,20 @@ SYSTEM_PROMPT = (
 
 
 class ReconciliationAgent:
-    def __init__(self, amount_tolerance: float | None = None) -> None:
+    def __init__(self, amount_tolerance: Decimal | None = None) -> None:
         self._tolerance = amount_tolerance if amount_tolerance is not None else settings.reconciliation_amount_tolerance
         self._narrator = get_narrative_provider()
 
     def reconcile(self, bank_transactions: list[dict], ledger_transactions: list[dict]) -> dict:
         bank_by_ref = {t["reference"]: t for t in bank_transactions}
         ledger_by_ref = {t["reference"]: t for t in ledger_transactions}
+
+        def amount(transaction):
+            value = transaction["amount"]
+            return value if isinstance(value, Decimal) else Decimal(str(value))
+
+        def serialized(transaction):
+            return {**transaction, "amount": money_text(amount(transaction))}
 
         matches = []
         exceptions = []
@@ -40,25 +53,24 @@ class ReconciliationAgent:
                     {
                         "type": "bank_only",
                         "reference": ref,
-                        "bank_transaction": bank_txn,
+                        "bank_transaction": serialized(bank_txn),
                         "reason": "Present on the bank statement with no matching ledger entry.",
                     }
                 )
                 continue
             ledger_txn = ledger_by_ref[ref]
-            diff = (Decimal(str(bank_txn["amount"])) - Decimal(str(ledger_txn["amount"]))).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_EVEN,
-            )
+            diff = (amount(bank_txn) - amount(ledger_txn)).quantize(CENT, rounding=ROUND_HALF_EVEN)
             if abs(diff) <= Decimal(str(self._tolerance)):
-                matches.append({"reference": ref, "bank_transaction": bank_txn, "ledger_transaction": ledger_txn})
+                matches.append({"reference": ref, "bank_transaction": serialized(bank_txn),
+                                "ledger_transaction": serialized(ledger_txn)})
             else:
                 exceptions.append(
                     {
                         "type": "amount_mismatch",
                         "reference": ref,
-                        "bank_transaction": bank_txn,
-                        "ledger_transaction": ledger_txn,
-                        "amount_diff": float(diff),
+                        "bank_transaction": serialized(bank_txn),
+                        "ledger_transaction": serialized(ledger_txn),
+                        "amount_diff": money_text(diff),
                         "reason": (
                             f"Bank amount and ledger amount differ by {diff:.2f} "
                             "(commonly a processor fee not yet booked internally)."
@@ -72,7 +84,7 @@ class ReconciliationAgent:
                     {
                         "type": "ledger_only",
                         "reference": ref,
-                        "ledger_transaction": ledger_txn,
+                        "ledger_transaction": serialized(ledger_txn),
                         "reason": "Booked internally but not yet reflected on the bank statement (often a timing difference).",
                     }
                 )

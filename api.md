@@ -8,7 +8,13 @@ Liveness probe. Returns audit-log integrity status alongside `ok`.
 
 ## `POST /reconcile`
 Body: `{ "bank_transactions": [...], "ledger_transactions": [...] }`
-(each transaction: `txn_id`, `date`, `description`, `amount`, `reference`).
+(each transaction: `txn_id`, `date`, `description`, `amount`, `reference`,
+and explicit `currency`). Supported currencies are USD, ZAR, EUR, and GBP,
+with one currency per run. Use a decimal string for fractional input. New
+results serialize amounts and differences as fixed two-place JSON strings.
+An authenticated analyst must supply an `Idempotency-Key` header and reuse it
+with the same ordered payload on retries. The older reference n8n workflow
+requires this header and authenticated API configuration before use.
 
 Returns matched/exception counts, the exception list (typed
 `bank_only` / `ledger_only` / `amount_mismatch`), a narrative summary,

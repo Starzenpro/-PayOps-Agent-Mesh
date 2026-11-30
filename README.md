@@ -52,18 +52,23 @@ decisions. Auditors read the audit trail and create audit reports. Reviewers
 cannot decide their own requests. Preexisting requests without a verified
 submitter need a new reconciliation before they can be reviewed.
 
-Send an `Idempotency-Key` header for repeatable demonstrations. Reusing the
-key with the same stable analyst ID and ordered payload returns the stored
-result. Conflicting reuse returns HTTP 409. Calls without a key still persist
-under a generated key and cannot be safely retried with the same semantics.
+Send an `Idempotency-Key` header for every reconciliation, and reuse the key
+for each retry. The same stable analyst ID and equivalent ordered payload
+return the stored result and approval IDs. Conflicting reuse returns HTTP 409.
+Keys from older payload formats can return 409 because their fingerprints
+predate this contract. Consult the existing run history before deciding
+whether to submit new work.
 Historical name-attributed records retain their original ownership text.
 Pending requests with unverifiable submitters need fresh reconciliation.
 
-Reconciliation accepts amounts with up to two decimal places and one
-three-letter currency per run. Legacy clients default to USD when currency
-is omitted. Duplicate transaction IDs or references on one side are rejected.
-The calculation uses Decimal cents with half-even rounding. Response amounts
-remain JSON numbers.
+Each transaction requires `USD`, `ZAR`, `EUR`, or `GBP`. All transactions in
+one reconciliation use the same currency. Send decimal strings or whole JSON
+numbers within ±1,000,000,000. Amounts must be exact multiples of one cent.
+The calculation uses Decimal and half-even rounding for cent differences.
+New transaction amounts and differences serialize as fixed two-place JSON
+strings. Equivalent amounts such as `10`, `"10.0"`, and `"10.00"` produce the
+same fingerprint. Existing stored results retain their historical format.
+Duplicate transaction IDs or references on one side are rejected.
 
 Reconciliations and decisions enqueue audit events transactionally. Audit
 reports and analytics summaries also use the outbox. The auditor can see
@@ -90,8 +95,15 @@ verification. Analysts can access their own verified runs, reviewers can
 read approval state, and auditors can inspect both. Run `python -m pytest -q`
 to verify authentication, discovery and read-only calls against stored fixtures.
 
+Authenticated discovery intentionally shares the same static tool names and
+schemas across roles for client interoperability. Discovery grants no
+execution rights and contains no run, transaction or approval data.
+Each invocation enforces its role and ownership policy. Audit verification
+reports local chain integrity and pending delivery separately. External
+checkpoint verification requires an independent copy.
+
 For the operations console, run `streamlit run dashboard_app.py --server.address 127.0.0.1`.
-Enter an analyst token and upload the two tracked synthetic CSVs, then select
-the stored run. Repeating the upload replays the same request. Use the
+Enter an analyst token, upload the two tracked synthetic CSVs, and supply a
+stable idempotency key. Reuse the same key and payload to replay the stored run. Use the
 reviewer token to decide the pending action and the auditor token to check
 outbox delivery and the hash chain.

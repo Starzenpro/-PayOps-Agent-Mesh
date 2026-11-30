@@ -32,9 +32,8 @@ class AnalyticsAgent:
         count = len(amounts)
 
         anomalies = []
-        if count >= 2:
-            mean = statistics.fmean(amounts)
-            stdev = statistics.pstdev(amounts) or 1e-6
+        if count >= 2 and (stdev := statistics.pstdev(amounts)):
+            mean = statistics.mean(amounts)
             for t in transactions:
                 z = (t["amount"] - mean) / stdev
                 if abs(z) >= self._z_threshold:

@@ -1,9 +1,9 @@
-txn_id,date,description,amount,reference
-BNK-001,2026-09-01,Wire transfer - Acme Traders,15420.00,INV-8841
-BNK-002,2026-09-01,Card settlement batch 4471,2310.55,BATCH-4471
-BNK-003,2026-09-02,Wire transfer - Kite Logistics,8900.00,INV-8842
-BNK-004,2026-09-02,Bank fee,45.00,FEE-0912
-BNK-005,2026-09-03,Wire transfer - Sable Retail,61200.00,INV-8845
-BNK-006,2026-09-03,Refund - Sable Retail,-1200.00,RFD-2201
-BNK-007,2026-09-04,Wire transfer - Unmatched Corp,9999.99,INV-9999
-BNK-008,2026-09-04,Card settlement batch 4472,2298.10,BATCH-4472
+txn_id,date,description,amount,reference,currency
+BNK-001,2026-09-01,Wire transfer - Acme Traders,15420.00,INV-8841,USD
+BNK-002,2026-09-01,Card settlement batch 4471,2310.55,BATCH-4471,USD
+BNK-003,2026-09-02,Wire transfer - Kite Logistics,8900.00,INV-8842,USD
+BNK-004,2026-09-02,Bank fee,45.00,FEE-0912,USD
+BNK-005,2026-09-03,Wire transfer - Sable Retail,61200.00,INV-8845,USD
+BNK-006,2026-09-03,Refund - Sable Retail,-1200.00,RFD-2201,USD
+BNK-007,2026-09-04,Wire transfer - Unmatched Corp,9999.99,INV-9999,USD
+BNK-008,2026-09-04,Card settlement batch 4472,2298.10,BATCH-4472,USD

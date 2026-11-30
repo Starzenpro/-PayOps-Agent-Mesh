@@ -1,8 +1,6 @@
 """Synthetic PayOps operations console."""
 import csv
-from hashlib import sha256
 import io
-import json
 import os
 
 import pandas as pd
@@ -43,7 +41,7 @@ def transactions(upload):
     if upload.size > 1_000_000:
         raise ValueError("Each CSV must be under 1 MB.")
     reader = csv.DictReader(io.StringIO(upload.getvalue().decode("utf-8-sig")))
-    if not reader.fieldnames or not {"txn_id", "date", "description", "amount", "reference"} <= set(reader.fieldnames):
+    if not reader.fieldnames or not {"txn_id", "date", "description", "amount", "reference", "currency"} <= set(reader.fieldnames):
         raise ValueError("The CSV is missing required transaction columns.")
     return list(reader)
 
@@ -71,14 +69,14 @@ elif page == "Reconciliations":
         left, right = st.columns(2)
         bank = left.file_uploader("Bank statement CSV", type="csv")
         ledger = right.file_uploader("Internal ledger CSV", type="csv")
+        key = st.text_input("Idempotency key", help="Reuse this key for every retry of the same reconciliation.")
         if st.form_submit_button("Reconcile or replay", type="primary"):
-            if not bank or not ledger:
-                st.warning("Choose both files.")
+            if not bank or not ledger or not key.strip():
+                st.warning("Choose both files and enter an idempotency key.")
             else:
                 try:
                     payload = {"bank_transactions": transactions(bank), "ledger_transactions": transactions(ledger)}
-                    key = "console:" + sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-                    result = api("POST", "/reconcile", payload, key)
+                    result = api("POST", "/reconcile", payload, key.strip())
                     if result:
                         st.success(f"Stored run {result['run_id']}")
                 except (ValueError, UnicodeError) as error:
