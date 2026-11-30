@@ -66,15 +66,17 @@ def reconcile(request: Reconciliation, identity: Identity = Depends(require_role
               idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None):
     with operation_lock:
         if idempotency_key is None:
-            return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions), actor=identity.name)
+            return orchestrator.run_reconciliation(records(request.bank_transactions), records(request.ledger_transactions),
+                                                   actor=identity.subject, authenticated_subject=True)
         fingerprint = sha256(json.dumps(request.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
         try:
             result, _ = orchestrator.approval_queue.reconcile_once(
-                identity.name, idempotency_key, fingerprint,
+                identity.subject, idempotency_key, fingerprint,
                 lambda: orchestrator.reconciliation_agent.reconcile(
                     records(request.bank_transactions), records(request.ledger_transactions),
                 ),
                 orchestrator.risk_classifier.classify("auto_resolve_mismatch").risk_tier,
+                authenticated_subject=True,
             )
         except IdempotencyConflict:
             raise HTTPException(409, "Idempotency key already used for another request") from None
@@ -92,10 +94,10 @@ def pending(identity: Identity = Depends(require_role('reviewer'))):
 def decide(action_id: int, request: Decision, identity: Identity = Depends(require_role('reviewer'))):
     with operation_lock:
         try:
-            owner = orchestrator.approval_queue.get(action_id).payload.get("requested_by")
-            if not owner or owner == identity.name:
+            owner = orchestrator.approval_queue.get(action_id).payload.get("requested_by_subject")
+            if not owner or owner == identity.subject:
                 raise HTTPException(403, "Independent review requires a known submitter")
-            return orchestrator.decide_pending_action(action_id, request.approve, identity.name)
+            return orchestrator.decide_pending_action(action_id, request.approve, identity.subject)
         except KeyError:
             raise HTTPException(404, "Approval not found") from None
         except ValueError:
@@ -105,13 +107,13 @@ def decide(action_id: int, request: Decision, identity: Identity = Depends(requi
 @app.post("/audit-report")
 def audit_report(request: AuditRequest, identity: Identity = Depends(require_role('auditor'))):
     with operation_lock:
-        return orchestrator.run_audit_report(request.period_label, request.reconciliation_summary, actor=identity.name)
+        return orchestrator.run_audit_report(request.period_label, request.reconciliation_summary, actor=identity.subject)
 
 
 @app.post("/analytics-summary")
 def analytics_summary(request: AnalyticsRequest, identity: Identity = Depends(require_role('analyst'))):
     with operation_lock:
-        return orchestrator.run_analytics_summary(records(request.transactions), actor=identity.name)
+        return orchestrator.run_analytics_summary(records(request.transactions), actor=identity.subject)
 
 
 @app.get("/audit-log")

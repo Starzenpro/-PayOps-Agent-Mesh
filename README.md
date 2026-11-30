@@ -38,8 +38,9 @@ The original agent modules and dashboard were recovered from tracked history. Th
 
 ## Local access control
 
-Set PAYOPS_IDENTITIES to a JSON array of identity records with name, roles,
-sha256 and expires_at fields. Use distinct named identities, cryptographically
+Set PAYOPS_IDENTITIES to a JSON array of identity records with immutable `id`,
+display `name`, `roles`, `sha256`, `expires_at` and optional boolean `revoked`.
+Use distinct IDs, cryptographically
 random URL-safe bearer tokens with at least 32 random bytes, SHA-256 token
 digests, and Unix expiration timestamps. Keep the configuration and tokens
 outside source control. Enter your assigned token in the console or send it

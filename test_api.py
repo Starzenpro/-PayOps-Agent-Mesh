@@ -21,7 +21,7 @@ def identities(tmp_path, monkeypatch):
 
     entries = [
         {"sha256": hashlib.sha256((letter * 32).encode()).hexdigest(),
-         "name": letter, "roles": roles, "expires_at": time.time() + 60}
+         "id": letter, "name": letter, "roles": roles, "expires_at": time.time() + 60}
         for letter, roles in (("a", ["analyst", "reviewer"]), ("b", ["reviewer"]), ("c", ["auditor"]))
     ]
     monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(entries))
@@ -115,7 +115,7 @@ def test_role_boundaries_and_independent_review():
     path = f"/approvals/{action_id}/decide"
     assert client.post(path, headers=analyst, json={"approve": True}).status_code == 403
     assert client.post(path, headers=reviewer, json={"approve": True, "decided_by": "spoof"}).status_code == 422
-    assert client.post(path, headers=reviewer, json={"approve": False}).json()["decided_by"] == "b"
+    assert client.post(path, headers=reviewer, json={"approve": False}).json()["decided_by"] == "id:b"
 
 
 def test_idempotency_key_reuses_run_and_approvals():
@@ -129,3 +129,24 @@ def test_idempotency_key_reuses_run_and_approvals():
     pending = client.get("/approvals/pending", headers=reviewer).json()
     assert [item["id"] for item in pending] == first.json()["pending_approval_ids"]
     assert client.post("/reconcile", headers=headers, json={**payload, "ledger_transactions": []}).status_code == 409
+
+
+def test_renaming_revocation_and_conflicting_subjects(monkeypatch):
+    import os
+
+    headers = {**analyst, "Idempotency-Key": "stable-subject"}
+    payload = {"bank_transactions": BANK, "ledger_transactions": LEDGER}
+    created = client.post("/reconcile", headers=headers, json=payload)
+    assert created.status_code == 200
+    identities = json.loads(os.environ["PAYOPS_IDENTITIES"])
+    identities[0]["name"] = "Renamed analyst"
+    monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(identities))
+    assert client.post("/reconcile", headers=headers, json=payload).json() == created.json()
+    action_id = created.json()["pending_approval_ids"][0]
+    assert client.post(f"/approvals/{action_id}/decide", headers=analyst, json={"approve": True}).status_code == 403
+    identities[0]["revoked"] = True
+    monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(identities))
+    assert client.post("/reconcile", headers=headers, json=payload).status_code == 401
+    identities[1]["id"] = identities[0]["id"]
+    monkeypatch.setenv("PAYOPS_IDENTITIES", json.dumps(identities))
+    assert client.get("/approvals/pending", headers=reviewer).status_code == 503
