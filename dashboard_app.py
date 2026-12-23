@@ -1,4 +1,5 @@
 """Synthetic PayOps operations console."""
+from pathlib import Path
 import csv
 import io
 import os
@@ -10,7 +11,8 @@ import streamlit as st
 API_URL = os.getenv("PAYOPS_API_URL", "http://127.0.0.1:8000").rstrip("/")
 
 st.set_page_config(page_title="PayOps Agent Mesh", layout="wide")
-st.title("PayOps operations console")
+st.caption("PAYOPS   /   SYNTHETIC WORKSPACE")
+st.title("Payment operations")
 token = st.sidebar.text_input("Access token", type="password")
 if not token:
     st.info("Enter a synthetic staff token to open the console.")
@@ -64,7 +66,18 @@ if page == "Overview":
     st.write("The read-only MCP process has its own endpoint and bearer authorization.")
 
 elif page == "Reconciliations":
-    with st.form("reconciliation"):
+    if st.button("Run sample reconciliation", type="primary"):
+        def sample(name):
+            with Path(__file__).with_name(name).open(encoding="utf-8", newline="") as f:
+                return list(csv.DictReader(f))
+
+        payload = {
+            "bank_transactions": sample("sample_bank_statement.csv"),
+            "ledger_transactions": sample("sample_internal_ledger.csv"),
+        }
+        if api("POST", "/reconcile", payload, "console-sample-v1"):
+            st.success("Sample loaded. Repeating this action replays the same run.")
+    with st.expander("Upload your own synthetic CSVs"), st.form("reconciliation"):
         st.subheader("Reconcile synthetic transactions")
         left, right = st.columns(2)
         bank = left.file_uploader("Bank statement CSV", type="csv")
@@ -98,7 +111,7 @@ elif page == "Reconciliations":
         rows = [
             {"side": side, **item[f"{side}_transaction"]}
             for item in run["matches"] + run["exceptions"] for side in ("bank", "ledger")
-            if f"{side}_transaction" in item
+            if item.get(f"{side}_transaction") is not None
         ]
         if rows:
             st.dataframe(pd.DataFrame(rows), use_container_width=True)

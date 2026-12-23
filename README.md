@@ -1,41 +1,37 @@
 # PayOps Agent Mesh
 
-PayOps is a local payment-operations demo for investigating discrepancies between a synthetic bank statement and an internal ledger. It reports reconciliation exceptions, queues high-risk recommendations for a human decision, and records decisions in an audit log.
+Compare a bank statement with a ledger and route exceptions to a separate reviewer. The FastAPI service records decisions in SQLite and maintains an audit log. The demo uses synthetic data and cannot move money.
 
-```mermaid
-flowchart LR
-    UI[Streamlit console] --> API[FastAPI]
-    API --> O[Orchestrator]
-    O --> G[Risk classifier and approval queue]
-    O --> A[Hash-chained audit log]
-    O --> R[Deterministic reconciliation and analytics]
-```
+![Analyst console with five matches, four exceptions and one approval request](docs/demo.jpg)
 
 ## Run the demo
 
-Use Python 3.12. Install the demo dependencies and start the API.
+Use two terminals and keep the one-hour credentials printed by the launcher private. Run these commands from the repository root in a Bash terminal with Python 3.12.
 
-```sh
+```bash
+python -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python demo.py
 ```
 
-The launcher displays separate analyst, reviewer and auditor tokens for one hour. Keep them private and use only synthetic records. Restart to issue fresh tokens.
+In the second terminal, start the console from the same folder.
 
-In a second terminal run `streamlit run dashboard_app.py --server.address=127.0.0.1`. Use the two included sample CSVs in the Reconciliation tab, examine the exceptions, record a decision in Approvals and verify the Audit Log. The interactive API contract is at `http://127.0.0.1:8000/docs`.
-
-`AUDIT_LOG_PATH` defaults to `.payops/audit.jsonl`. Narratives use a deterministic local template. The API handles synthetic data only, runs as a single process, and records approval decisions without executing financial actions.
-
-## Validate
-
-```sh
-python -m pytest -q
+```bash
+source .venv/bin/activate
+streamlit run dashboard_app.py --server.address 127.0.0.1
 ```
 
-## Security and limits
+1. Open the [console](http://127.0.0.1:8501) and enter the analyst token. Choose **Reconciliations → Run sample reconciliation**.
+2. Check for **5 matches, 4 exceptions and 1 approval request**. Run the sample again to replay the stored result with the same idempotency key.
+3. Switch to the reviewer token. Open **Approvals**, inspect the request and record a decision.
+4. Switch to the auditor token. Open **Audit delivery** to inspect pending events and verify the local chain.
 
-Bind the API, MCP server and console to loopback and use synthetic records.
-Reconciliation and decisions persist in SQLite beside the audit file.
+For a custom synthetic run, use the CSV headers in the [statement](sample_bank_statement.csv) and [ledger](sample_internal_ledger.csv). Use a new key when the payload changes.
+
+## Verification and storage
+
+Run `python -m pytest -q` to exercise the API, persistence, role boundaries, MCP tools and audit handling. Explore the [API contract](http://127.0.0.1:8000/docs). The default audit file is `.payops/audit.jsonl`. Keep the database and logs private. Use a single API process.
 
 ## Containers
 
@@ -108,9 +104,3 @@ execution rights and contains no run, transaction or approval data.
 Each invocation enforces its role and ownership policy. Audit verification
 reports local chain integrity and pending delivery separately. External
 checkpoint verification requires an independent copy.
-
-For the operations console, run `streamlit run dashboard_app.py --server.address 127.0.0.1`.
-Enter an analyst token, upload the two tracked synthetic CSVs, and supply a
-stable idempotency key. Reuse the same key and payload to replay the stored run. Use the
-reviewer token to decide the pending action and the auditor token to check
-outbox delivery and the hash chain.
