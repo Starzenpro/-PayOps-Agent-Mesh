@@ -1,10 +1,14 @@
 # PayOps Agent Mesh
 
+**[Try the live demo ↗](https://starzenpro.github.io/Starzenpro/#payops)** · No sign-in or installation required.
+
+Reconcile sample transactions, correct a ledger entry and review the remaining exceptions. The browser edition runs in JavaScript with sample data. Follow the local instructions below for the full application.
+
 Compare a bank statement with a ledger and route exceptions to a separate reviewer. The FastAPI service records decisions in SQLite and maintains an audit log. The demo uses synthetic data and cannot move money.
 
 ![Analyst console with five matches, four exceptions and one approval request](docs/demo.jpg)
 
-## Run the demo
+## Run locally
 
 Use two terminals and keep the one-hour credentials printed by the launcher private. Run these commands from the repository root in a Bash terminal with Python 3.12.
 
