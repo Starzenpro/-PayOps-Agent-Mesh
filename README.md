@@ -17,8 +17,10 @@ Use Python 3.12. Install the demo dependencies and start the API.
 
 ```sh
 python -m pip install -r requirements-dev.txt
-uvicorn app.main:app --host 127.0.0.1
+python demo.py
 ```
+
+The launcher displays separate analyst, reviewer and auditor tokens for one hour. Keep them private and use only synthetic records. Restart to issue fresh tokens.
 
 In a second terminal run `streamlit run dashboard_app.py --server.address=127.0.0.1`. Use the two included sample CSVs in the Reconciliation tab, examine the exceptions, record a decision in Approvals and verify the Audit Log. The interactive API contract is at `http://127.0.0.1:8000/docs`.
 
@@ -27,7 +29,7 @@ In a second terminal run `streamlit run dashboard_app.py --server.address=127.0.
 ## Validate
 
 ```sh
-python -m pytest -q --ignore=test_mcp_server.py
+python -m pytest -q
 ```
 
 ## Security and limits
@@ -35,7 +37,12 @@ python -m pytest -q --ignore=test_mcp_server.py
 Bind the API, MCP server and console to loopback and use synthetic records.
 Reconciliation and decisions persist in SQLite beside the audit file.
 
-The original agent modules and dashboard were recovered from tracked history. The configuration and API modules are new implementations.
+## Containers
+
+For preconfigured identities, export `PAYOPS_IDENTITIES` in your shell and run
+`docker compose --profile dashboard up --build`. Open `http://127.0.0.1:8501`.
+A named volume retains the audit log and approval database across restarts.
+The interactive launcher is for local Python sessions only.
 
 ## Local access control
 

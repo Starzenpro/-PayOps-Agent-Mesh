@@ -1,11 +1,8 @@
 FROM python:3.12-slim
-
 WORKDIR /app
-
-RUN pip install --no-cache-dir streamlit pandas requests
-
-COPY dashboard/ dashboard/
-
-EXPOSE 8501
-
-CMD ["streamlit", "run", "dashboard/dashboard_app.py", "--server.address=0.0.0.0"]
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app/ app/
+COPY dashboard_app.py .
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,23 +1,19 @@
 services:
   payops-api:
     build: .
-    ports:
-      - "8000:8000"
-    env_file:
-      - .env.example
-    volumes:
-      - ./runtime:/app/runtime
-
-  # Optional: run the demo dashboard alongside the API.
-  # docker compose --profile dashboard up --build
-  dashboard:
-    build:
-      context: .
-      dockerfile: dashboard/Dockerfile
-    profiles: ["dashboard"]
-    ports:
-      - "8501:8501"
+    ports: ["127.0.0.1:8000:8000"]
     environment:
-      - PAYOPS_API_URL=http://payops-api:8000
-    depends_on:
-      - payops-api
+      PAYOPS_IDENTITIES: ${PAYOPS_IDENTITIES:?Configure synthetic identities first}
+      AUDIT_LOG_PATH: /app/runtime/audit.jsonl
+    volumes:
+      - records:/app/runtime
+  dashboard:
+    build: .
+    profiles: ["dashboard"]
+    command: ["streamlit", "run", "dashboard_app.py", "--server.address=0.0.0.0"]
+    ports: ["127.0.0.1:8501:8501"]
+    environment:
+      PAYOPS_API_URL: http://payops-api:8000
+    depends_on: [payops-api]
+volumes:
+  records:
