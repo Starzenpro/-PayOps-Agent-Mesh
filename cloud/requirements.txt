@@ -1,0 +1,5 @@
+streamlit>=1.50,<2
+fastapi==0.115.*
+uvicorn>=0.32,<1
+requests>=2.32,<3
+pydantic>=2.11,<3
