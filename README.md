@@ -1,8 +1,8 @@
 # PayOps Agent Mesh
 
-**[Try the live demo ↗](https://starzenpro.github.io/Starzenpro/#payops)** · No sign-in or installation required.
+**[Open the live Python app ↗](https://starzenpro-payops.streamlit.app/)** · [Instant browser version](https://starzenpro.github.io/Starzenpro/#payops)
 
-Reconcile sample transactions, correct a ledger entry and review the remaining exceptions. The browser edition runs in JavaScript with sample data. Follow the local instructions below for the full application.
+Reconcile a sample ledger, record a review decision and verify audit delivery. The [server app](cloud/streamlit_app.py) runs on Streamlit Community Cloud. If it is asleep, select the wake-up option and allow time for startup. Use sample data only. Temporary state can reset.
 
 Compare a bank statement with a ledger and route exceptions to a separate reviewer. The FastAPI service records decisions in SQLite and maintains an audit log. The demo uses synthetic data and cannot move money.
 
